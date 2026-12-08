@@ -30,6 +30,8 @@ The four Athens volumes govern the transcription and the word-by-word English. A
 
 The [53 text files](text/) hold 28,732 verse records in UTF-8. Each line starts with a reference, followed by a tab and the Greek. The Psalter uses Septuagint numbering. The [Odes](text/21a-ODA.txt) have their own file. A few references occur more than once. If you import the text, keep those lines in file order.
 
+[Download the USFM 3.0 and TEI P5 files](https://github.com/greenm01/athens-lxx/releases/download/v0.7.0/athens-lxx-usfm-tei-0.7.0.zip), one per book, or build them with `python3 -I export/build.py` from the repository root. The files appear in `build/usfm/` and `build/tei/`. The TEI follows the printed order. USFM cannot repeat a chapter, so in Proverbs, where Athens prints chapters 24, 30 and 31 in parts, the USFM puts each chapter together in numerical order.
+
 Three [transcription notes](notes/) record damaged or missing print, supplied verse numbers, and the headings of Daniel’s visions. At Genesis 1:29, release v0.3.0 restores *σπόριμον*, “fit for sowing.” The word breaks across printed pages 2 and 3. The Vatopedi copy also confirms the letters obscured by a hole at Isaiah 30:18–21. Four Psalm pages missing from one scan (pp. 937–938 and 951–952) were transcribed from another copy of the same Athens volume, held at Vatopedi Monastery. If you spot a transcription error, please [open an issue](https://github.com/greenm01/athens-lxx/issues) with the verse, volume, and printed page.
 
 | Printed volume | Contents |
