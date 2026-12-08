@@ -1,18 +1,22 @@
 """Build an independent SQLite interlinear from the published Athens transcription."""
 
-from study_morphology import build_morphology
 import argparse
 import csv
 import hashlib
 import sqlite3
+import sys
 import tempfile
 import unicodedata
 from collections import Counter
 from pathlib import Path
 
+# python3 -I leaves the script's own directory off the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from study_morphology import build_morphology  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-EDITION = "v0.3.0"
-DIGEST = "ac638a7e1696becab0fd386b24553c14d0e75da739c4b916c9389d502092ede8"
+EDITION = "v0.9.0"
+DIGEST = "0ba549f312bc708b57fd7cc6419bb78b899c49f2a60efce1fb91c8f3ee800711"
 APOSTROPHES = "᾽᾿’'"
 GREEK_PREFIX = "῎"
 WORD_ID_VERSION = 1

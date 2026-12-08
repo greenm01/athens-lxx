@@ -24,7 +24,6 @@ def load(name, path):
     return module
 
 
-sys.path.insert(0, str(ROOT / "interlinear"))  # interlinear/build.py imports study_morphology
 interlinear = load("athens_interlinear", ROOT / "interlinear/build.py")
 export = load("athens_export", ROOT / "export/build.py")
 

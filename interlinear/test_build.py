@@ -22,7 +22,7 @@ class WordCitations(unittest.TestCase):
             positions.update(f"{verse_id} {position} {start} {end}\n".encode())
         self.assertEqual(
             positions.hexdigest(),
-            "a870c5721b85903f0ee445d2193e58999f81e3c8dfda83a296efccd2dfa402f5",
+            "b79b45c6886214068c2fc9f167c85e5d18dee2921d4a7aaad81e376b8e275e0e",
         )
         self.assertEqual(
             db.execute(

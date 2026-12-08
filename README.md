@@ -1,12 +1,12 @@
 # The Athens Septuagint, 1843–1850
 
-*Ἡ Παλαιὰ Διαθήκη κατὰ τοὺς Ἑβδομήκοντα* is the Greek Old Testament printed in Athens in four volumes between 1843 and 1850. This public-domain transcription lets you read, search, and quote the Greek of those volumes. You can start with [Genesis](text/01-GEN.txt), open [the Psalter](text/21-PSA.txt), or [download the whole edition](https://github.com/greenm01/athens-lxx/releases/download/v0.4.0/athens-lxx-0.4.0.zip).
+*Ἡ Παλαιὰ Διαθήκη κατὰ τοὺς Ἑβδομήκοντα* is the Greek Old Testament printed in Athens in four volumes between 1843 and 1850. This public-domain transcription lets you read, search, and quote the Greek of those volumes. You can start with [Genesis](text/01-GEN.txt), open [the Psalter](text/21-PSA.txt), or [download the whole edition](https://github.com/greenm01/athens-lxx/releases/download/v0.9.0/athens-lxx-0.9.0.zip).
 
 ## The word-by-word interlinear
 
 Read the Greek in printed order with a literal English gloss, lemma and grammatical analysis for each word. Where a word admits more than one rendering, the first gloss gives the editors’ choice for that occurrence. In Psalm 22:1, for instance, *ποιμαίνει* can mean “shepherds” or “tends.” The English and grammatical analyses are AI-assisted editorial drafts.
 
-Download the [complete interlinear database, v0.6.0](https://github.com/greenm01/athens-lxx/releases/download/v0.6.0/athens.sqlite) to search all four volumes. To build it from the chapter files, run `python3 -I interlinear/build.py` from the repository root and open `build/athens.sqlite`. The database includes [reviewed Greek Strong’s numbers](interlinear/strongs/) for 560,513 of the 600,497 word positions. The other 39,984 positions have been reviewed without assigning a standard number. All positions can be looked up by Greek lemma.
+Download the [complete interlinear database, v0.9.0](https://github.com/greenm01/athens-lxx/releases/download/v0.9.0/athens.sqlite) to search all four volumes. To build it from the chapter files, run `python3 -I interlinear/build.py` from the repository root and open `build/athens.sqlite`. The database includes [reviewed Greek Strong’s numbers](interlinear/strongs/) for 560,513 of the 600,497 word positions. The other 39,984 positions have been reviewed without assigning a standard number. All positions can be looked up by Greek lemma.
 
 [Chapter index](interlinear/README.md#reading-the-athens-interlinear) · [Psalm 21](interlinear/PSA-021.tsv) · [Psalm 22](interlinear/PSA-022.tsv) · [Psalm 50](interlinear/PSA-050.tsv) · [Query or build the database](interlinear/README.md)
 
@@ -30,7 +30,7 @@ The four Athens volumes govern the transcription and the word-by-word English. A
 
 The [53 text files](text/) hold 28,732 verse records in UTF-8. Each line starts with a reference, followed by a tab and the Greek. The Psalter uses Septuagint numbering. The [Odes](text/21a-ODA.txt) have their own file. A few references occur more than once. If you import the text, keep those lines in file order.
 
-[Download the USFM 3.0 and TEI P5 files](https://github.com/greenm01/athens-lxx/releases/download/v0.8.0/athens-lxx-usfm-tei-0.8.0.zip), one per book. In the TEI, each word carries its lemma and grammar from the interlinear. To build the files, run `python3 -I export/build.py --words build/athens.sqlite` from the repository root, using the interlinear database described above. Without `--words`, the TEI has no word markup. The files appear in `build/usfm/` and `build/tei/`. The TEI follows the printed order. USFM cannot repeat a chapter, so in Proverbs, where Athens prints chapters 24, 30 and 31 in parts, the USFM puts each chapter together in numerical order.
+[Download the USFM 3.0 and TEI P5 files](https://github.com/greenm01/athens-lxx/releases/download/v0.9.0/athens-lxx-usfm-tei-0.9.0.zip), one per book. In the TEI, each word carries its lemma and grammar from the interlinear. To build the files, run `python3 -I export/build.py --words build/athens.sqlite` from the repository root, using the interlinear database described above. Without `--words`, the TEI has no word markup. The files appear in `build/usfm/` and `build/tei/`. The TEI follows the printed order. USFM cannot repeat a chapter, so in Proverbs, where Athens prints chapters 24, 30 and 31 in parts, the USFM puts each chapter together in numerical order.
 
 To check another edition against Athens, give its USFM files to `python3 -I compare/witness.py forms` for the words Athens never prints, or to `compare/witness.py align` for every difference, verse by verse. Both write tab-separated rows. Field’s edition and Athens both descend from Grabe’s, so most differences between them are OCR errors.
 
