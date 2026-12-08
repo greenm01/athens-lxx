@@ -69,5 +69,39 @@ class Tools(unittest.TestCase):
         self.assertNotIn("ΓΕΝΕΣΙΣ", rows)  # nor are titles
 
 
+class Vote(unittest.TestCase):
+    def test_vote_names_the_edition_that_stands_alone(self):
+        athens = w.athens()
+        v1, v2, v3 = (athens[f"GEN 1:{n}", 1] for n in (1, 2, 3))
+        self.assertEqual(w.words(v1), "ΕΝ ἀρχῇ ἐποίησεν ὁ Θεὸς τὸν οὐρανὸν καὶ τὴν γῆν".split())
+        grabe = (v1.replace("ἀρχῇ", "ἀρχὴ").replace("Θεὸς", "Κύριος")
+                 .replace("τὴν", "τῆν"))
+        field = (v1.replace("Θεὸς", "Κύριος").replace("οὐρανὸν", "οὐρανὺν")
+                 .replace("τὴν", "τὰν").replace("γῆν.", "γῆν δὴ."))
+        editions = {
+            "grabe": {("GEN 1:1", 1): grabe, ("GEN 1:2", 1): v2,
+                      ("GEN 1:3", 1): v3.replace("εἶπεν", "εἶπε")},
+            "field": {("GEN 1:1", 1): field, ("GEN 1:2", 1): v2},
+        }
+        reference = {key: athens[key] for key in (("GEN 1:1", 1), ("GEN 1:2", 1),
+                                                  ("GEN 1:3", 1))}
+        self.assertEqual(
+            w.vote(editions, reference),
+            [
+                ("GEN 1:1", 1, "lone:grabe", "accents", "ἀρχῇ", "ἀρχὴ", "ἀρχῇ"),
+                ("GEN 1:1", 1, "lone:athens", "letters", "Θεὸς", "Κύριος", "Κύριος"),
+                ("GEN 1:1", 1, "lone:field", "letters", "οὐρανὸν", "οὐρανὸν", "οὐρανὺν"),
+                ("GEN 1:1", 1, "split", "letters", "τὴν", "τῆν", "τὰν"),
+                ("GEN 1:1", 1, "lone:field", "letters", "", "", "δὴ"),
+                ("GEN 1:3", 1, "split", "letters", "εἶπεν", "εἶπε", "(no verse)"),
+            ],
+        )
+
+    def test_vote_is_silent_when_editions_agree(self):
+        athens = w.athens()
+        genesis = {key: text for key, text in athens.items() if key[0].startswith("GEN ")}
+        self.assertEqual(w.vote({"a": genesis, "b": genesis}, genesis), [])
+
+
 if __name__ == "__main__":
     unittest.main()

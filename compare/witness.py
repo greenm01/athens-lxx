@@ -2,6 +2,8 @@
 
 forms: list the witness's word forms that never occur in Athens.
 align: compare the witness with Athens verse by verse and list every difference.
+vote: compare several editions with Athens and with each other, and list only the words
+      where they disagree, naming the edition that stands alone.
 """
 
 import argparse
@@ -152,6 +154,11 @@ def forms(witness, reference):
     return rows
 
 
+def opcodes(ours, theirs):
+    return SequenceMatcher(None, [w.lower() for w in ours], [w.lower() for w in theirs],
+                           autojunk=False).get_opcodes()
+
+
 def align(witness, reference):
     """Rows of (ref, occurrence, kind, Athens words, witness words) for every difference.
 
@@ -164,9 +171,7 @@ def align(witness, reference):
             rows.append((*key, "missing", greek, ""))
             continue
         ours, theirs = words(greek), words(witness[key])
-        matcher = SequenceMatcher(None, [w.lower() for w in ours], [w.lower() for w in theirs],
-                                  autojunk=False)
-        for op, a1, a2, b1, b2 in matcher.get_opcodes():
+        for op, a1, a2, b1, b2 in opcodes(ours, theirs):
             if op == "equal":
                 continue
             a, b = ours[a1:a2], theirs[b1:b2]
@@ -177,17 +182,102 @@ def align(witness, reference):
     return rows
 
 
+def boundaries(codes):
+    """Map Athens word positions to a witness's, before and after any words it inserts there."""
+
+    def left(p):
+        for op, a1, a2, b1, _ in codes:
+            if op == "equal" and a1 <= p < a2:
+                return b1 + p - a1
+            if a1 == p:
+                return b1
+        return codes[-1][4] if codes else 0
+
+    def right(p):
+        found = 0
+        for op, a1, a2, b1, b2 in codes:
+            if op == "equal" and a1 < p <= a2:
+                found = b1 + p - a1
+            elif a2 == p and op != "equal":
+                found = b2
+        return found
+
+    return left, right
+
+
+def vote(editions, reference):
+    """Rows of (ref, occurrence, verdict, kind, Athens reading, each edition's reading).
+
+    Each edition is aligned with Athens word by word. Overlapping differences become one
+    place, and each edition's reading there is compared. The verdict is lone:NAME when one
+    edition differs and at least two others agree, or split. Kind is accents when the
+    readings share their letters, or letters. Where all agree there is no row. An edition
+    without the verse has no reading and no vote.
+    """
+    rows = []
+    for key, greek in reference.items():
+        ours = words(greek)
+        present = {}
+        for name, lines in editions.items():
+            if key in lines:
+                theirs = words(lines[key])
+                present[name] = (theirs, opcodes(ours, theirs))
+        spans = sorted((a1, a2) for _, codes in present.values()
+                       for op, a1, a2, _, _ in codes if op != "equal")
+        places = []
+        for a1, a2 in spans:
+            if places and a1 <= places[-1][1]:
+                places[-1][1] = max(places[-1][1], a2)
+            else:
+                places.append([a1, a2])
+        for start, end in places:
+            readings = {"athens": ours[start:end]}
+            for name, (theirs, codes) in present.items():
+                left, right = boundaries(codes)
+                readings[name] = theirs[left(start):right(end)]
+            groups = Counter(tuple(w.lower() for w in reading) for reading in readings.values())
+            if len(groups) == 1:
+                continue
+            (common, count), *_ = groups.most_common()
+            alone = [name for name, reading in readings.items()
+                     if tuple(w.lower() for w in reading) != common]
+            verdict = f"lone:{alone[0]}" if len(alone) == 1 and count >= 2 else "split"
+            spelled = {tuple(letters(w) for w in reading) for reading in readings.values()}
+            kind = "accents" if len(spelled) == 1 else "letters"
+            columns = [" ".join(readings[name]) if name in readings else "(no verse)"
+                       for name in ("athens", *editions)]
+            rows.append((*key, verdict, kind, *columns))
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("forms", "align"))
-    parser.add_argument("usfm", nargs="+", type=Path, help="the witness's USFM files")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("forms", "align"):
+        commands.add_parser(name).add_argument(
+            "usfm", nargs="+", type=Path, help="the witness's USFM files")
+    commands.add_parser("vote").add_argument(
+        "--edition", nargs="+", action="append", required=True, metavar="NAME USFM",
+        help="an edition's name and its USFM files; give at least two editions")
     args = parser.parse_args()
-    witness, reference = read_witness(args.usfm), athens()
+    if args.command == "vote":
+        if len(args.edition) < 2 or any(len(e) < 2 for e in args.edition):
+            parser.error("give at least two editions, each as --edition NAME FILE...")
+        editions = {name: read_witness(files) for name, *files in args.edition}
+        if "athens" in editions or len(editions) < len(args.edition):
+            parser.error("edition names must be distinct and not athens")
+        witness = {key: text for lines in editions.values() for key, text in lines.items()}
+    else:
+        witness = read_witness(args.usfm)
+    reference = athens()
     books = {ref.split()[0] for ref, _ in witness}
     reference = {key: greek for key, greek in reference.items() if key[0].split()[0] in books}
     out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
-    if args.command == "forms":
+    if args.command == "vote":
+        out.writerow(("ref", "occurrence", "verdict", "kind", "athens", *editions))
+        out.writerows(vote(editions, reference))
+    elif args.command == "forms":
         out.writerow(("kind", "form", "count", "athens", "refs"))
         out.writerows(forms(witness, reference))
     else:
