@@ -1,11 +1,12 @@
 """Read the exported USFM and TEI back and compare them with the transcription."""
 
+import sqlite3
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from build import ROOT, export
+from build import ROOT, export, read_words
 
 NS = {"t": "http://www.tei-c.org/ns/1.0"}
 
@@ -50,11 +51,12 @@ def tei_rows(root):
         pending = []
         for el in div:
             tag = el.tag.split("}")[1]
+            text = "".join(el.itertext())
             if tag == "label":
-                pending.append(f"[[{el.text}]]")
+                pending.append(f"[[{text}]]")
                 continue
             ref = f"{code} {div.get('n')}:{el.get('n')}"
-            rows += [(ref, heading) for heading in pending] + [(ref, el.text)]
+            rows += [(ref, heading) for heading in pending] + [(ref, text)]
             pending = []
     return rows
 
@@ -123,6 +125,55 @@ class Export(unittest.TestCase):
         self.assertRegex(digest, "^[0-9a-f]{64}$")
         self.assertIn(f"\\rem Text SHA-256: {digest}\n", usfm)
         self.assertEqual(len(list((self.out / "usfm").iterdir())), 53)
+
+
+DATABASE = ROOT / "build/athens.sqlite"
+
+
+@unittest.skipUnless(DATABASE.exists(), "build the interlinear first: python3 interlinear/build.py")
+class Words(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.out = Path(cls.tmp.name)
+        export(cls.out, DATABASE)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_words_leave_the_text_unchanged(self):
+        books = source()
+        marked = 0
+        for stem, rows in books.items():
+            root = ET.parse(self.out / "tei" / f"{stem}.xml").getroot()
+            self.assertEqual(tei_rows(root), [tuple(row) for row in rows], stem)
+            marked += len(root.findall(".//t:w", NS))
+        db = sqlite3.connect(DATABASE)
+        self.addCleanup(db.close)
+        self.assertEqual(marked, db.execute("SELECT count(*) FROM word").fetchone()[0])
+
+    def test_word_attributes(self):
+        root = ET.parse(self.out / "tei" / "01-GEN.xml").getroot()
+        word = root.find(".//t:ab[@n='1']/t:w[@n='2']", NS)
+        self.assertEqual(
+            (word.text, word.get("lemma"), word.get("pos"), word.get("msd")),
+            ("ἀρχῇ", "ἀρχή", "noun", "case=dative|gender=feminine|number=singular"),
+        )
+        root = ET.parse(self.out / "tei" / "54-SIR.xml").getroot()
+        heading = root.find(".//t:div[@n='18']/t:label", NS)
+        self.assertEqual([w.text for w in heading], ["Ἐγκράτεια", "ψυχῆς"])
+
+    def test_refuses_a_database_from_another_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "other.sqlite"
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE edition (text_release, text_sha256, word_id_version)")
+            db.execute("INSERT INTO edition VALUES ('v0', 'other', 1)")
+            db.commit()
+            db.close()
+            with self.assertRaisesRegex(ValueError, "different text"):
+                read_words(path, "digest")
 
 
 if __name__ == "__main__":

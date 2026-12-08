@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import re
 import shutil
+import sqlite3
 import tempfile
+from collections import Counter, defaultdict
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -34,6 +36,11 @@ NAMES = {
     "2MA": "2 Maccabees", "3MA": "3 Maccabees", "4MA": "4 Maccabees", "BAR": "Baruch",
     "LJE": "Epistle of Jeremiah", "WIS": "Wisdom of Solomon", "SIR": "Sirach",
 }
+FEATURES = (
+    ("case", "grammatical_case"), ("gender", "gender"), ("number", "grammatical_number"),
+    ("person", "person"), ("tense", "tense"), ("voice", "voice"), ("mood", "mood"),
+    ("form", "verb_form"),
+)
 REORDERED = {
     "PRO": "Athens prints chapter 30 inside chapter 24 and 31:1-9 before chapter 25. "
     "The chapters stand here in numerical order; the TEI files keep the printed order."
@@ -43,7 +50,8 @@ REORDERED = {
 def read_edition():
     """Return the text digest and each book as (stem, code, volume, rows) in printed order.
 
-    A row is (kind, chapter, verse, greek). Kind is prologue, title, heading or verse.
+    A row is (kind, chapter, verse, greek, key). Kind is prologue, title, heading or verse.
+    The key (ref, occurrence) names the line in the interlinear database.
     """
     digest = hashlib.sha256()
     books = []
@@ -53,8 +61,10 @@ def read_edition():
         digest.update(path.name.encode() + b"\0" + data + b"\0")
         rows = []
         codes = set()
+        occurrences = Counter()
         for line in data.decode("utf-8").splitlines():
             ref, greek = line.split("\t")
+            occurrences[ref] += 1
             code, chapter, verse = REF.fullmatch(ref).groups()
             codes.add(code)
             heading = HEADING.fullmatch(greek)
@@ -66,12 +76,53 @@ def read_edition():
                 kind = "title"
             else:
                 kind = "verse"
-            rows.append((kind, chapter, verse, greek))
+            rows.append((kind, chapter, verse, greek, (ref, occurrences[ref])))
         if len(codes) != 1:
             raise ValueError(f"{path.name}: expected one book, found {sorted(codes)}")
         volume = VOLUMES.get(code, volume)
         books.append((path.stem, code, volume, rows))
     return digest.hexdigest(), books
+
+
+def read_words(path, digest):
+    """Return each line's words as (start, end, position, lemma, pos, msd), keyed (ref, occurrence)."""
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        (stored,) = db.execute("SELECT text_sha256 FROM edition").fetchone()
+        if stored != digest:
+            raise ValueError(f"{path} was built from a different text: {stored}")
+        columns = ", ".join(f"f.{column}" for _, column in FEATURES)
+        words = defaultdict(list)
+        for ref, occurrence, start, end, position, lemma, pos, *values in db.execute(
+            f"""SELECT v.ref, v.occurrence, w.start, w.end, w.position, a.lemma,
+                       f.part_of_speech, {columns}
+                FROM verse v JOIN word w ON w.verse_id = v.id
+                JOIN analysis a USING(verse_id, position)
+                LEFT JOIN morphology_features f USING(grammar)
+                ORDER BY v.id, w.position"""
+        ):
+            msd = "|".join(
+                f"{name}={value}" for (name, _), value in zip(FEATURES, values) if value)
+            words[ref, occurrence].append((start, end, position, lemma, pos, msd))
+        return words
+    finally:
+        db.close()
+
+
+def mark_words(greek, words, shift):
+    """Wrap each word of the line in <w>, leaving spaces and punctuation outside."""
+    out, at = [], 0
+    for start, end, position, lemma, pos, msd in words:
+        start, end = start - shift, end - shift
+        attributes = f' n="{position}" lemma={quoteattr(lemma)}'
+        if pos:
+            attributes += f' pos="{pos}"'
+        if msd:
+            attributes += f' msd="{msd}"'
+        out += [escape(greek[at:start]), f"<w{attributes}>{escape(greek[start:end])}</w>"]
+        at = end
+    out.append(escape(greek[at:]))
+    return "".join(out)
 
 
 def usfm(code, volume, rows, digest):
@@ -89,7 +140,7 @@ def usfm(code, volume, rows, digest):
             f"\\toc3 {code}"]
     chapter = None
     paragraph = False
-    for kind, c, v, greek in sorted(rows, key=lambda row: int(row[1])):
+    for kind, c, v, greek, _ in sorted(rows, key=lambda row: int(row[1])):
         if kind == "prologue":
             out.append(f"\\ip {greek}")
             continue
@@ -109,7 +160,7 @@ def usfm(code, volume, rows, digest):
     return "\n".join(out) + "\n"
 
 
-def tei(code, volume, rows, digest):
+def tei(code, volume, rows, digest, words=None):
     name = escape(NAMES[code])
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -143,6 +194,12 @@ def tei(code, volume, rows, digest):
         'printed in two parts is two <gi>div</gi> elements marked <att>part</att>. The '
         f'<ref target="{REPO}/tree/main/notes">transcription notes</ref> record '
         "supplied verse numbers and damaged print.</p>",
+        *(
+            ["        <p>Each word carries its lemma from the athens-lxx interlinear and, where "
+             "the interlinear's grammar is regular, a part of speech and features. The "
+             "analyses were drafted with AI help and reviewed.</p>"]
+            if words else []
+        ),
         "      </editorialDecl>",
         "      <refsDecl>",
         '        <cRefPattern matchPattern="(\\S+) (\\d+):(\\d+[a-z]?)" '
@@ -169,8 +226,11 @@ def tei(code, volume, rows, digest):
             part = ' part="{}"'.format(
                 "I" if seen[c] == 1 else "F" if seen[c] == counts[c] else "M")
         out.append(f'        <div type="{kind}" n="{c}"{part}>')
-        for row_kind, _, v, greek in group:
-            greek = escape(greek)
+        for row_kind, _, v, greek, key in group:
+            if words:
+                greek = mark_words(greek, words[key], 2 if row_kind == "heading" else 0)
+            else:
+                greek = escape(greek)
             if row_kind == "title":
                 out.append(f'          <head n="{v}">{greek}</head>')
             elif row_kind == "heading":
@@ -182,24 +242,30 @@ def tei(code, volume, rows, digest):
     return "\n".join(out) + "\n"
 
 
-def export(target):
+def export(target, words_db=None):
     digest, books = read_edition()
+    words = read_words(words_db, digest) if words_db else None
     for folder in ("usfm", "tei"):
         (target / folder).mkdir(parents=True)
     for stem, code, volume, rows in books:
         (target / "usfm" / f"{stem}.usfm").write_text(
             usfm(code, volume, rows, digest), encoding="utf-8")
         (target / "tei" / f"{stem}.xml").write_text(
-            tei(code, volume, rows, digest), encoding="utf-8")
+            tei(code, volume, rows, digest, words), encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, nargs="?", default=ROOT / "build")
-    out = parser.parse_args().output.resolve()
+    parser.add_argument(
+        "--words", type=Path, metavar="SQLITE",
+        help="mark each word in the TEI with its lemma and grammar from this interlinear database",
+    )
+    args = parser.parse_args()
+    out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        export(Path(tmp))
+        export(Path(tmp), args.words)
         for folder in ("usfm", "tei"):
             shutil.rmtree(out / folder, ignore_errors=True)
             (Path(tmp) / folder).replace(out / folder)
